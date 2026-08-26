@@ -22,6 +22,8 @@
     --red-bg:#fbece9;
     --blue:#2c6e9e;
     --mut:#9aa6b4;
+    /* ancho libre para engrapar recibos en la esquina superior izquierda */
+    --staple:1in;
   }
   *{box-sizing:border-box}
   html,body{margin:0;padding:0}
@@ -43,7 +45,6 @@
     box-shadow:0 4px 22px rgba(0,0,0,.18);
   }
   .num{font-variant-numeric:tabular-nums;font-feature-settings:"tnum"}
-
   /* ---------- ENCABEZADO ---------- */
   .range{
     text-align:right;
@@ -52,6 +53,7 @@
     letter-spacing:.5px;
     color:var(--espresso);
     margin:0 0 8px;
+    padding-left:var(--staple);
   }
   .range b{color:var(--caramel)}
   .head{
@@ -61,47 +63,52 @@
     border:1.5px solid var(--espresso);
     border-radius:8px;
     overflow:hidden;
+    /* el recuadro conserva el ancho completo; solo el CONTENIDO se recorre */
+    padding-left:var(--staple);
   }
   .brand{
     background:#fff;
     color:var(--navy);
     display:flex;
     align-items:center;
-    gap:11px;
+    justify-content:flex-end; /* logo + nombre pegados al divisor, lejos del engrapado */
+    gap:10px;
     padding:10px 14px;
-    min-width:200px;
+    flex:1 1 auto;            /* absorbe el sobrante: los KPI quedan compactos */
+    min-width:176px;
     border-right:1px solid var(--line);
   }
   .brand .logo{
-    width:52px;height:52px;border-radius:50%;
+    width:46px;height:46px;border-radius:50%;
     object-fit:cover;background:#eef4fb;
     border:2px solid var(--navy);flex:0 0 auto;
     display:flex;align-items:center;justify-content:center;
-    font-weight:900;color:var(--navy);font-size:19px;
+    font-weight:900;color:var(--navy);font-size:17px;
   }
   .brand .who{line-height:1.18}
-  .brand .co{font-weight:800;font-size:17px;color:var(--navy)}
+  .brand .co{font-weight:800;font-size:16px;color:var(--navy)}
   .brand .emp{font-size:11px;color:#5a6675;margin-top:2px}
   .kpis{
-    flex:1;
+    flex:0 0 auto;             /* solo el ancho que necesita el contenido */
     display:grid;
-    grid-template-columns:1fr 1fr;
-    gap:0 14px;
-    padding:8px 14px;
+    grid-template-columns:auto auto;
+    justify-content:end;
+    gap:0 18px;
+    padding:8px 12px;
     align-content:center;
   }
-  .kpi{display:flex;justify-content:space-between;align-items:baseline;
+  .kpi{display:flex;justify-content:space-between;align-items:baseline;gap:12px;
        padding:2.5px 0;border-bottom:1px solid var(--line2)}
   .kpi:last-child{border-bottom:none}
-  .kpi .l{font-weight:800;color:#41546a;font-size:11.5px;text-transform:uppercase;letter-spacing:.3px}
-  .kpi .v{font-weight:800;font-size:14px}
+  .kpi .l{font-weight:800;color:#41546a;font-size:11px;text-transform:uppercase;letter-spacing:.3px;white-space:nowrap}
+  .kpi .v{font-weight:800;font-size:14px;text-align:right;white-space:nowrap}
   .kpi.in .v{color:var(--green)}
   .kpi.out .v{color:var(--red)}
   .kpi.corte .l,.kpi.corte .v{color:var(--brown)}
   .kpi.entrega .v{color:var(--blue)}
   .kpi.dif .v{font-size:14px}
-  .kpi.dif .v.fal{color:var(--red)}
-  .kpi.dif .v.sob{color:var(--green)}
+  .kpi.dif .l.fal,.kpi.dif .v.fal{color:var(--red)}
+  .kpi.dif .l.sob,.kpi.dif .v.sob{color:var(--green)}
   .cobros{
     display:flex;gap:7px;justify-content:flex-end;
     margin:7px 0 0;
@@ -112,7 +119,6 @@
     background:#f1f6fc;
   }
   .chip b{color:var(--brown)}
-
   /* ---------- BLOQUE DE RESUMEN ---------- */
   .summary{
     display:grid;
@@ -138,7 +144,6 @@
   .rows.two{display:flex;gap:10px;padding:4px 9px 6px}
   .rows.two .col{flex:1;min-width:0}
   .rows.two .col .r .k{white-space:nowrap}
-
   /* ---------- TABLA DE MOVIMIENTOS (cuadros separados) ---------- */
   table{width:100%;border-collapse:collapse;margin-top:4px;table-layout:fixed}
   thead th{
@@ -173,7 +178,6 @@
   td.r.out{color:var(--red)}
   td.r.z{color:var(--mut);font-weight:500}
   .obsx{display:block;font-weight:400;color:#6a7686;font-size:9px;line-height:1.05;margin-top:1px}
-
   /* ---------- BOTÓN ---------- */
   .print-btn{
     position:fixed;right:18px;bottom:18px;z-index:9;
@@ -182,7 +186,6 @@
     box-shadow:0 4px 14px rgba(0,0,0,.25);
   }
   .print-btn:hover{background:var(--espresso)}
-
   /* ---------- IMPRESIÓN ---------- */
   @page{size:letter portrait;margin:0.3in}
   @media print{
@@ -198,7 +201,6 @@
 <body>
 <div class="sheet" id="sheet"></div>
 <button class="print-btn" onclick="window.print()">🖨 Imprimir</button>
-
 <script>
 /* =====================================================================
    CONTRATO DE DATOS  ·  URL:  index.html#d=<ENCODEURL(payload)>
@@ -220,7 +222,6 @@
      9 entrada 10 salida 11 observacion
    ===================================================================== */
 const SEC='||', REC='~~', F='^';
-
 /* ---- datos de muestra (se ven si abres el HTML sin #d=) ---- */
 const DEMO_H = ["Jun-26-2026","Jun-26-2026","805 MultiServices","","400","6387","1612","4775","495.00","4776","1014.00","-1","Sobrante",
   "855","0","1195","770","0","2729","0","0","0","795","450.11","111","90","0","0","0","0","0","0","0"];
@@ -234,7 +235,6 @@ const DEMO_R = [
   ["➕ Entrada","6/26/2026","3:25:15 PM","STICKER","DMV","CELSO SANTIAGO APOLINAR","💵 EFECTIVO","25","263","263","0",""],
   ["➕ Entrada","6/26/2026","7:19:23 PM","ACTA DE NAC.","ACTA","","💵 EFECTIVO","40","45","45","0",""]
 ];
-
 /* ---------------- parseo de la URL ---------------- */
 function smartDecode(raw){
   let s=raw;
@@ -260,7 +260,6 @@ function readPayload(){
     : [];
   return {H,R};
 }
-
 /* ---------------- helpers ---------------- */
 function toNum(v){
   if(v===undefined||v===null) return 0;
@@ -303,23 +302,25 @@ function fechaFull(s){
     return MESES[k]||m.toUpperCase();
   }).toUpperCase();
 }
-
 /* ---------------- render ---------------- */
 function render(H,R){
   const g=i=>H[i]!==undefined?H[i]:"";
   const dif=g(11), difLab=g(12);
   const entregaBlank=(g(9)===""||g(9)==null);
-
-  let difHtml="";
+  let difLabHtml="", difHtml="";
   if(!entregaBlank && dif!==""){
-    const sob=/sob/i.test(difLab);
-    difHtml=`<span class="v ${sob?'sob':'fal'} num">${esc(dif)} ${esc(difLab)}</span>`;
-  }else{ difHtml=`<span class="v num">—</span>`; }
-
+    const n=toNum(dif);
+    const cls = n===0 ? "" : (/sob/i.test(difLab) ? "sob" : "fal");
+    const txt = (""+(difLab||"")).trim() || "Diferencia";
+    difLabHtml=`<span class="l ${cls}">${esc(txt)}</span>`;
+    difHtml=`<span class="v ${cls} num">${esc(dif)}</span>`;
+  }else{
+    difLabHtml=`<span class="l">Diferencia</span>`;
+    difHtml=`<span class="v num">—</span>`;
+  }
   const logo = g(3)
     ? `<img class="logo" src="${esc(g(3))}" alt="">`
     : `<div class="logo">805</div>`;
-
   /* ----- grupos del resumen ----- */
   const entradasA=[["INSURANCE",13],["LATINO",14],["DMV",15],["LIVESCAN",16],["RIA",17]];
   const entradasB=[["VIAMERICAS",18],["INTERMEX",19],["WESTER UN",20],["RAMOS CAJAS",21],["OTRAS ENTRADAS",22]];
@@ -331,14 +332,12 @@ function render(H,R){
     const d=dash(g(i));
     return `<div class="r"><span class="k">${titleCase(k)}</span><span class="x num ${d.z?'z':''}">${d.t}</span></div>`;
   }).join("");
-
   // Entradas: junta ambas sub-columnas, quita vacías y reparte balanceado
   const entradasFull=[...entradasA,...entradasB].filter(tieneDato);
   const corte=Math.ceil(entradasFull.length/2);
   const entA=entradasFull.slice(0,corte), entB=entradasFull.slice(corte);
   const salidasF=salidas.filter(tieneDato);
   const cancF=canc.filter(tieneDato);
-
   /* ----- filas de la tabla ----- */
   const trs = R.map(r=>{
     const out=isOut(r[0]);
@@ -354,10 +353,8 @@ function render(H,R){
       <td class="r num out ${sal.z?'z':''}">${sal.t}</td>
     </tr>`;
   }).join("");
-
   document.getElementById("sheet").innerHTML=`
   <div class="range">${esc(fechaFull(g(0)))} &nbsp;<b>a</b>&nbsp; ${esc(fechaFull(g(1)))}</div>
-
   <div class="head">
     <div class="brand">
       ${logo}
@@ -372,16 +369,14 @@ function render(H,R){
       <div class="kpi out"><span class="l">Salidas</span><span class="v num">${money(g(6))}</span></div>
       <div class="kpi corte"><span class="l">Del Corte</span><span class="v num">${money(g(7))}</span></div>
       <div class="kpi entrega"><span class="l">Entrega</span><span class="v num">${entregaBlank?'—':money(g(9))}</span></div>
-      <div class="kpi dif"><span class="l">Diferencia</span>${difHtml}</div>
+      <div class="kpi dif">${difLabHtml}${difHtml}</div>
     </div>
   </div>
-
   <div class="summary">
     <div class="box"><h4>Entradas por servicio</h4><div class="rows two"><div class="col">${rowsHtml(entA)}</div><div class="col">${rowsHtml(entB)}</div></div></div>
     <div class="box salidas"><h4>Pagos / Salidas</h4><div class="rows">${rowsHtml(salidasF)}</div></div>
     <div class="box canc"><h4>Cancelaciones</h4><div class="rows">${rowsHtml(cancF)}</div></div>
   </div>
-
   <table>
     <colgroup>
       <col style="width:11%"><col style="width:14%"><col style="width:42%"><col style="width:10%">
@@ -395,7 +390,6 @@ function render(H,R){
     <tbody>${trs || '<tr><td colspan="8" style="text-align:center;color:#9aa6b4;padding:18px">Sin movimientos</td></tr>'}</tbody>
   </table>`;
 }
-
 /* ---------------- diagnóstico (URL ...?dbg=1#d=...) ---------------- */
 function showDebug(p){
   const q=new URLSearchParams(location.search);
@@ -417,7 +411,6 @@ function showDebug(p){
     rows;
   document.body.appendChild(box);
 }
-
 /* ---------------- arranque ---------------- */
 (function(){
   const p=readPayload();
