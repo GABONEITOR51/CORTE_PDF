@@ -220,6 +220,13 @@
      0 tipoMov 1 fecha 2 hora 3 descripcion 4 categoria
      5 cliente 6 formaPago 7 col805(comision) 8 total
      9 entrada 10 salida 11 observacion
+   ROW v2 (17 campos) = los 12 anteriores +
+     12 ProductoID 13 IDLista 14 FormaPago(código) 15 CARD_CALCULADO 16 ZELLE_CALCULADO
+   Si las filas traen 17 campos, TODOS los totales y el resumen se calculan
+   aquí a partir de las filas (con centavos) y del HEADER solo se usan:
+     0 fechaI 1 fechaF 2 empleado 3 fotoURL 4 inicioCaja 9 entrega
+   Si traen 12 campos (reportes viejos) se usa el HEADER tal cual (modo anterior).
+   Todo se MUESTRA redondeado a dólares enteros; las sumas se hacen con centavos.
    ===================================================================== */
 const SEC='||', REC='~~', F='^';
 /* ---- datos de muestra (se ven si abres el HTML sin #d=) ---- */
@@ -266,13 +273,66 @@ function toNum(v){
   const n=parseFloat((""+v).replace(/[^0-9.\-]/g,""));
   return isNaN(n)?0:n;
 }
-function money(v){return "$"+toNum(v).toLocaleString("en-US",{maximumFractionDigits:2});}
-function dash(v){            // muestra "-" si es 0 / vacío
+/* redondeo simétrico a dólar entero (-0.5 -> -1, 0.5 -> 1) */
+function rnd(n){n=toNum(n);return Math.sign(n)*Math.round(Math.abs(n)+1e-9);}
+function fmtInt(n){const r=rnd(n);return (r===0?0:r).toLocaleString("en-US",{maximumFractionDigits:0});}
+function money(v){return "$"+fmtInt(v);}
+function dash(v){            // muestra "-" si es 0 / vacío (redondeado a entero)
   const s=(v==null?"":""+v).trim();
   if(s===""||s==="-") return {t:"-",z:true};
-  const n=toNum(s);
+  const n=rnd(s);
   if(n===0) return {t:"-",z:true};
-  return {t:n.toLocaleString("en-US",{maximumFractionDigits:2}),z:false};
+  return {t:fmtInt(n),z:false};
+}
+/* ---------------- cálculo desde las filas (ROW v2) ---------------- */
+const P_INS="a19563b8", P_DMV="fb9a050d", P_LIV="d1a7bfd8", P_ENV="4d71ca8a",
+      P_TAX="eff8fc6f", P_DEUDA="2Pay7a7f", P_CANC="58165L1b",
+      P_CAJAS=["CajaHR","CajaMGS"], P_CHEQ=["2D6G2d7f","AGTS2d7f"],
+      L_VIA="db24FT03", L_INT="db24FT01", L_DOL="db24FT02", L_LAT="ae42da49";
+function isV2(R){return R.length>0 && R.every(r=>r.length>=17);}
+function calcRows(R){
+  const E={INSURANCE:0,DMV:0,LIVESCAN:0,VIAMERICAS:0,INTERMEX:0,DOLEX:0,CAJAS:0,TAXES:0,LATINO:0,"PAGO DEUDAS":0,"OTRAS ENTRADAS":0};
+  const S={TARJETA:0,ZELLE:0,"A DEBER":0,CHEQUES:0,"OTRAS SALIDAS":0};
+  const C={"CANC VIAMERIC":0,"CANC INTERMEX":0,"CANC DOLEX":0,"CANC OTRAS":0};
+  let ent=0, sal=0, directo=0;
+  R.forEach(r=>{
+    const prod=(r[12]||"").trim(), lista=(r[13]||"").trim(), fp=(r[14]||"").trim().toUpperCase();
+    const e=toNum(r[9]), s=toNum(r[10]);
+    if(fp==="TCD"){ directo+=toNum(r[8]); return; }   // pago directo a compañía: no entra a caja
+    ent+=e; sal+=s;
+    // ---- entradas por servicio ----
+    if(e){
+      let k="OTRAS ENTRADAS";
+      if(prod===P_INS) k="INSURANCE";
+      else if(prod===P_DMV) k="DMV";
+      else if(prod===P_LIV) k="LIVESCAN";
+      else if(prod===P_ENV && lista===L_VIA) k="VIAMERICAS";
+      else if(prod===P_ENV && lista===L_INT) k="INTERMEX";
+      else if(prod===P_ENV && lista===L_DOL) k="DOLEX";
+      else if(P_CAJAS.includes(prod)) k="CAJAS";
+      else if(prod===P_TAX) k="TAXES";
+      else if(lista===L_LAT) k="LATINO";
+      else if(prod===P_DEUDA) k="PAGO DEUDAS";
+      E[k]+=e;
+    }
+    // ---- salidas ----
+    if(s){
+      if(fp==="CCC") S["A DEBER"]+=s;
+      else if(P_CHEQ.includes(prod)) S.CHEQUES+=s;
+      else if(prod===P_CANC){
+        const k = lista===L_VIA?"CANC VIAMERIC":lista===L_INT?"CANC INTERMEX":lista===L_DOL?"CANC DOLEX":"CANC OTRAS";
+        C[k]+=s;
+      }
+      else if(!isOut(r[0])){                 // venta (111): la salida es tarjeta + zelle
+        const card=toNum(r[15]), zel=toNum(r[16]);
+        S.TARJETA+=card; S.ZELLE+=zel;
+        const resto=s-card-zel;
+        if(Math.abs(resto)>0.004) S["OTRAS SALIDAS"]+=resto;
+      }
+      else S["OTRAS SALIDAS"]+=s;
+    }
+  });
+  return {E,S,C,ent,sal,corte:ent-sal,directo};
 }
 function esc(s){return (s==null?"":""+s).replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));}
 function cut10(s){const a=Array.from(s||"");return a.length>10?a.slice(0,10).join(""):(s||"");}
@@ -304,16 +364,26 @@ function fechaFull(s){
 }
 /* ---------------- render ---------------- */
 function render(H,R){
-  const g=i=>H[i]!==undefined?H[i]:"";
-  const dif=g(11), difLab=g(12);
-  const entregaBlank=(g(9)===""||g(9)==null);
+  const v2=isV2(R);
+  const K=v2?calcRows(R):null;
+  const g0=i=>H[i]!==undefined?H[i]:"";
+  // En modo v2 los totales salen de las filas; el header solo aporta fechas, empleado, foto, caja y entrega
+  const g = !v2 ? g0 : (i=>{
+    if(i===5) return K.ent;
+    if(i===6) return K.sal;
+    if(i===7) return K.corte;
+    return g0(i);
+  });
+  const entregaBlank=(g0(9)===""||g0(9)==null);
   let difLabHtml="", difHtml="";
-  if(!entregaBlank && dif!==""){
-    const n=toNum(dif);
-    const cls = n===0 ? "" : (/sob/i.test(difLab) ? "sob" : "fal");
-    const txt = (""+(difLab||"")).trim() || "Diferencia";
-    difLabHtml=`<span class="l ${cls}">${esc(txt)}</span>`;
-    difHtml=`<span class="v ${cls} num">${esc(dif)}</span>`;
+  if(!entregaBlank){
+    // diferencia = lo que debía entregar (corte) - lo entregado; >0 faltante, <0 sobrante
+    const dRaw = v2 ? (K.corte - toNum(g0(9))) : toNum(g0(11));
+    const d = rnd(dRaw);
+    const lab = d===0 ? "Cuadrado" : (v2 ? (d>0?"Faltante":"Sobrante") : ((""+g0(12)).trim()||"Diferencia"));
+    const cls = d===0 ? "" : (/sob/i.test(lab) ? "sob" : "fal");
+    difLabHtml=`<span class="l ${cls}">${esc(lab)}</span>`;
+    difHtml=`<span class="v ${cls} num">${d===0?"$0":money(Math.abs(dRaw))}</span>`;
   }else{
     difLabHtml=`<span class="l">Diferencia</span>`;
     difHtml=`<span class="v num">—</span>`;
@@ -327,17 +397,25 @@ function render(H,R){
   const salidas =[["TARJETA",23],["A DEBER",24],["OTRAS SALIDAS",25],["CHEQUE",26],["ZELLE",27]];
   const canc    =[["CANC VIAMERIC",28],["CANC INTERMX",29],["CANC WESTER",30],["CANC RIA",31],["PAYOUT RIA",32]];
   const titleCase = s => s.toLowerCase().replace(/(^|\s)\S/g, c => c.toUpperCase());
-  const tieneDato = ([k,i]) => !dash(g(i)).z;            // true si la fila trae valor real
-  const rowsHtml = arr => arr.map(([k,i])=>{
-    const d=dash(g(i));
-    return `<div class="r"><span class="k">${titleCase(k)}</span><span class="x num ${d.z?'z':''}">${d.t}</span></div>`;
+  // valor de un renglón del resumen: en v2 viene del cálculo, en modo viejo del header
+  const val = ([k,i]) => (v2 && typeof i==="object") ? i.v : g(i);
+  const tieneDato = it => !dash(val(it)).z;            // true si la fila trae valor real
+  const rowsHtml = arr => arr.map(it=>{
+    const d=dash(val(it));
+    return `<div class="r"><span class="k">${titleCase(it[0])}</span><span class="x num ${d.z?'z':''}">${d.t}</span></div>`;
   }).join("");
-  // Entradas: junta ambas sub-columnas, quita vacías y reparte balanceado
-  const entradasFull=[...entradasA,...entradasB].filter(tieneDato);
+  const fromObj = o => Object.keys(o).map(k=>[k,{v:o[k]}]);
+  const entSrc  = v2 ? fromObj(K.E) : [...entradasA,...entradasB];
+  const salSrc  = v2 ? fromObj(K.S) : salidas;
+  const cancSrc = v2 ? fromObj(K.C) : canc;
+  // Entradas: quita vacías y reparte balanceado en dos columnas
+  const entradasFull=entSrc.filter(tieneDato);
   const corte=Math.ceil(entradasFull.length/2);
   const entA=entradasFull.slice(0,corte), entB=entradasFull.slice(corte);
-  const salidasF=salidas.filter(tieneDato);
-  const cancF=canc.filter(tieneDato);
+  const salidasF=salSrc.filter(tieneDato);
+  const cancF=cancSrc.filter(tieneDato);
+  const directoHtml = (v2 && rnd(K.directo)!==0)
+    ? `<div class="cobros"><span class="chip">Pago directo a compañía (no entra a caja): <b>${money(K.directo)}</b></span></div>` : "";
   /* ----- filas de la tabla ----- */
   const trs = R.map(r=>{
     const out=isOut(r[0]);
@@ -372,6 +450,7 @@ function render(H,R){
       <div class="kpi dif">${difLabHtml}${difHtml}</div>
     </div>
   </div>
+  ${directoHtml}
   <div class="summary">
     <div class="box"><h4>Entradas por servicio</h4><div class="rows two"><div class="col">${rowsHtml(entA)}</div><div class="col">${rowsHtml(entB)}</div></div></div>
     <div class="box salidas"><h4>Pagos / Salidas</h4><div class="rows">${rowsHtml(salidasF)}</div></div>
@@ -395,10 +474,17 @@ function showDebug(p){
   const q=new URLSearchParams(location.search);
   if(q.get("dbg")!=="1") return;
   const H=p?p.H:[], R=p?p.R:[];
-  const okH = H.length===33 ? "OK" : "⚠ esperaba 33";
+  const okH = H.length>=10 ? "OK" : "⚠ esperaba al menos 10";
   let rows = R.slice(0,6).map((r,i)=>
-    `fila ${i}: ${r.length} campos ${r.length===12?'OK':'⚠ esperaba 12'}  →  [${r.map(x=>x===""?"·":x).join(" | ")}]`
+    `fila ${i}: ${r.length} campos ${r.length>=17?'OK (v2)':r.length===12?'OK (viejo)':'⚠ esperaba 12 o 17'}  →  [${r.map(x=>x===""?"·":x).join(" | ")}]`
   ).join("\n");
+  if(isV2(R)){
+    const K=calcRows(R), sum=o=>Object.values(o).reduce((a,b)=>a+b,0);
+    rows += "\n\nCUADRE (con centavos)"+
+      "\nEntradas: "+K.ent.toFixed(2)+"  · suma por servicio: "+sum(K.E).toFixed(2)+
+      "\nSalidas:  "+K.sal.toFixed(2)+"  · suma salidas+cancel: "+(sum(K.S)+sum(K.C)).toFixed(2)+
+      "\nDel corte: "+K.corte.toFixed(2)+"  · Pago directo (fuera de caja): "+K.directo.toFixed(2);
+  }
   const box=document.createElement("pre");
   box.style.cssText="white-space:pre-wrap;font:11px/1.4 monospace;background:#1f2933;color:#d6e2f0;"+
     "padding:12px 14px;margin:14px auto;max-width:8.5in;border-radius:8px;overflow:auto";
